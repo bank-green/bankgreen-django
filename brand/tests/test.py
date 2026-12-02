@@ -3,9 +3,12 @@ import json
 from typing import Any
 
 from django.contrib.auth.models import User
+from django.core.cache import cache
 from django.core.management import call_command
+from django.db import connection
 from django.forms import ValidationError
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 import graphene.test
@@ -13,7 +16,7 @@ import pandas as pd
 from rest_framework.test import APIClient
 
 from brand.models.brand_state import StateLicensed, StatePhysicalBranch
-from brand.models.commentary import Commentary, RatingChoice
+from brand.models.commentary import Commentary, InstitutionType, RatingChoice
 from brand.models.contact import Contact
 from brand.models.state import State
 from brand.tests.test_data.feature_json import dummy_all_features, dummy_no_features
@@ -649,3 +652,53 @@ class BrandsFilterHarvestDataTest(TestCase):
         res = res["data"]["brands"]["edges"]
 
         self.assertEqual(len(res), 9)
+
+
+class BrandsQueryCountTest(TestCase):
+    query = """
+    query BrandsByCountryQuery($country: String) {
+        brands(country: $country) {
+            edges { node {
+                name tag website aliases
+                countries { code }
+                stateLicensed { tag name }
+                commentary { displayOnWebsite institutionType { name } }
+            } }
+        }
+    }
+    """
+
+    def setUp(self):
+        self.state = State.objects.create(tag="alabama-us", name="Alabama", country_code="US")
+        self.institution_type = InstitutionType.objects.create(name="Credit Union")
+        self.gql_client = graphene.test.Client(schema)
+
+    def add_brands(self, count):
+        start = Brand.objects.count()
+        for n in range(start, start + count):
+            brand = Brand.objects.create(tag=f"brand{n}", name=f"Brand {n}", countries=["US"])
+            StateLicensed.objects.create(brand=brand, state=self.state)
+            commentary = Commentary.objects.create(brand=brand)
+            commentary.institution_type.add(self.institution_type)
+
+    def count_queries(self, country):
+        cache.clear()
+        with CaptureQueriesContext(connection) as ctx:
+            res = self.gql_client.execute(self.query, variables={"country": country})
+        self.assertNotIn("errors", res)
+        return len(ctx), len(res["data"]["brands"]["edges"])
+
+    def assert_query_count_constant(self, country):
+        self.add_brands(2)
+        few_queries, few_brands = self.count_queries(country)
+        self.add_brands(5)
+        many_queries, many_brands = self.count_queries(country)
+
+        self.assertEqual((few_brands, many_brands), (2, 7))
+        self.assertEqual(few_queries, many_queries)
+
+    def test_all_brands(self):
+        self.assert_query_count_constant(None)
+
+    def test_country_filter(self):
+        self.assert_query_count_constant("US")

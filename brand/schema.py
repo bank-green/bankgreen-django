@@ -465,7 +465,9 @@ class Query(graphene.ObjectType):
         if cached_result:
             return cached_result
 
-        queryset = BrandModel.objects.all()
+        queryset = BrandModel.objects.select_related("commentary").prefetch_related(
+            "state_licensed", "commentary__institution_type"
+        )
         filterset = BrandFilter(data=kwargs, queryset=queryset)
 
         if filterset.is_valid():
