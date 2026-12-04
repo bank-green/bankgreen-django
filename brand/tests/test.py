@@ -3,7 +3,6 @@ import json
 from typing import Any
 
 from django.contrib.auth.models import User
-from django.core.cache import cache
 from django.core.management import call_command
 from django.db import connection
 from django.forms import ValidationError
@@ -681,18 +680,21 @@ class BrandsQueryCountTest(TestCase):
             commentary = Commentary.objects.create(brand=brand)
             commentary.institution_type.add(self.institution_type)
 
-    def count_queries(self, country):
-        cache.clear()
+    def run_query(self, query, country=None):
         with CaptureQueriesContext(connection) as ctx:
-            res = self.gql_client.execute(self.query, variables={"country": country})
+            res = self.gql_client.execute(query, variables={"country": country})
         self.assertNotIn("errors", res)
-        return len(ctx), len(res["data"]["brands"]["edges"])
+        return ctx, len(res["data"]["brands"]["edges"])
 
-    def assert_query_count_constant(self, country):
+    def count_queries(self, country, query=None):
+        ctx, brands = self.run_query(query or self.query, country)
+        return len(ctx), brands
+
+    def assert_query_count_constant(self, country, query=None):
         self.add_brands(2)
-        few_queries, few_brands = self.count_queries(country)
+        few_queries, few_brands = self.count_queries(country, query)
         self.add_brands(5)
-        many_queries, many_brands = self.count_queries(country)
+        many_queries, many_brands = self.count_queries(country, query)
 
         self.assertEqual((few_brands, many_brands), (2, 7))
         self.assertEqual(few_queries, many_queries)
@@ -702,3 +704,26 @@ class BrandsQueryCountTest(TestCase):
 
     def test_country_filter(self):
         self.assert_query_count_constant("US")
+
+    def test_fragment(self):
+        query = """
+        query BrandsByCountryQuery($country: String) {
+            brands(country: $country) { edges { node { ...BrandFields } } }
+        }
+        fragment BrandFields on Brand {
+            name tag
+            stateLicensed { tag name }
+            commentary { displayOnWebsite institutionType { name } }
+        }
+        """
+        self.assert_query_count_constant(None, query)
+
+    def test_name_tag_skips_related_tables(self):
+        self.add_brands(2)
+        ctx, brands = self.run_query(
+            "query($country: String) { brands(country: $country) { edges { node { name tag } } } }"
+        )
+        self.assertEqual(brands, 2)
+        sql = " ".join(q["sql"] for q in ctx.captured_queries)
+        for table in ["brand_commentary", "brand_statelicensed"]:
+            self.assertNotIn(table, sql)

@@ -11,7 +11,7 @@ from django_filters import BooleanFilter, CharFilter, ChoiceFilter, FilterSet, M
 from graphene import Scalar, relay
 from graphene_django import DjangoListField, DjangoObjectType
 from graphene_django.filter import DjangoFilterConnectionField, TypedFilter
-from graphql import GraphQLError, StringValueNode
+from graphql import FieldNode, FragmentSpreadNode, GraphQLError, StringValueNode
 from markdown import markdown
 from markdown.extensions.footnotes import FootnoteExtension
 
@@ -454,9 +454,14 @@ class Query(graphene.ObjectType):
     brands = DjangoFilterConnectionField(Brand, harvest_data=HarvestDataFilterInput())
 
     def resolve_brands(self, info, harvest_data=None, **kwargs):
-        queryset = BrandModel.objects.select_related("commentary").prefetch_related(
-            "state_licensed", "commentary__institution_type"
-        )
+        fields = requested_field_names(info)
+        queryset = BrandModel.objects.all()
+        if fields & {"commentary", "harvestData"}:
+            queryset = queryset.select_related("commentary")
+        if "institutionType" in fields:
+            queryset = queryset.prefetch_related("commentary__institution_type")
+        if "stateLicensed" in fields:
+            queryset = queryset.prefetch_related("state_licensed")
         filterset = BrandFilter(data=kwargs, queryset=queryset)
 
         if filterset.is_valid():
@@ -469,6 +474,23 @@ class Query(graphene.ObjectType):
         return result
 
     features = DjangoListField(Feature)
+
+
+def requested_field_names(info):
+    names = set()
+
+    def walk(selection_set):
+        for selection in selection_set.selections if selection_set else []:
+            if isinstance(selection, FragmentSpreadNode):
+                walk(info.fragments[selection.name.value].selection_set)
+                continue
+            if isinstance(selection, FieldNode):
+                names.add(selection.name.value)
+            walk(selection.selection_set)
+
+    for node in info.field_nodes:
+        walk(node.selection_set)
+    return names
 
 
 def harvest_data_filter_q(requested_fields):
