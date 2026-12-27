@@ -91,7 +91,9 @@ def fetch_harvest_location_data(
     url = f"{base_url}?{encoded_params}"
 
     try:
-        response = requests.get(url, headers={"Authorization": f"Token {settings.HARVEST_TOKEN}"})
+        response = requests.get(
+            url, headers={"Authorization": f"Token {settings.HARVEST_TOKEN}"}, timeout=600
+        )
 
         # Explicitly check for 524 and 504 status codes
         if response.status_code in [524, 504]:
