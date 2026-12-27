@@ -769,3 +769,42 @@ class AdminHtmlEscapingTest(TestCase):
         rendered_contacts = str(inline.associated_contacts(commentary))
         self.assertIn("test@example.com", rendered_contacts)
         self.assertIn("Add contact emails", rendered_contacts)
+
+
+class AdminUtilityViewsAuthTest(TestCase):
+    def setUp(self):
+        self.staff_user = User.objects.create_user(
+            username="staffuser", email="staff@example.com", password="password123", is_staff=True
+        )
+        brand = Brand.objects.create(tag="csv_brand", name="CSV Brand", countries=["US"])
+        Commentary.objects.create(brand=brand, rating=RatingChoice.GOOD)
+
+    def test_utility_views_redirect_anonymous_users(self):
+        for url_name in [
+            "export_csv",
+            "check_duplicates",
+            "check_prismic_mismatches",
+            "clear_cache",
+        ]:
+            with self.subTest(url_name=url_name):
+                response = self.client.get(reverse(url_name))
+                self.assertEqual(response.status_code, 302)
+                self.assertIn("/admin/login/", response.url)
+
+    def test_export_csv_and_clear_cache_succeed_for_staff_without_temp_file(self):
+        import os
+
+        self.client.force_login(self.staff_user)
+        response = self.client.get(reverse("export_csv"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "text/csv")
+        self.assertIn("csv_brand", response.content.decode())
+        self.assertFalse(os.path.exists("data.json"))
+
+        cache_response = self.client.get(reverse("clear_cache"))
+        self.assertEqual(cache_response.status_code, 204)
+
+    def test_password_reset_does_not_enumerate_unknown_emails(self):
+        response = self.client.post(reverse("password_reset"), {"email": "nonexistent@example.com"})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, reverse("password_reset_done"))
