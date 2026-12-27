@@ -272,6 +272,26 @@ class GetContactsAPITestCase(TestCase):
                 self.assertFalse(len(response.json()), "No contacts available for brandag=test_tag")
                 self.assertEqual(200, response.status_code)
 
+    def test_get_contacts_missing_authorization_returns_401(self):
+        with self.settings(REST_API_CONTACT_SINGLE_TOKEN="XYZSSAAA"):
+            url = reverse("rest_api:contacts")
+            response = self.client.get(path=url)
+            self.assertEqual(401, response.status_code)
+
+    def test_get_contacts_invalid_token_returns_401(self):
+        with self.settings(REST_API_CONTACT_SINGLE_TOKEN="XYZSSAAA"):
+            url = reverse("rest_api:contacts")
+            headers = {"HTTP_AUTHORIZATION": "Token WRONG_TOKEN"}
+            response = self.client.get(path=url, **headers)
+            self.assertEqual(401, response.status_code)
+
+    def test_get_contacts_unconfigured_server_token_returns_401(self):
+        with self.settings(REST_API_CONTACT_SINGLE_TOKEN=""):
+            url = reverse("rest_api:contacts")
+            headers = {"HTTP_AUTHORIZATION": "Token "}
+            response = self.client.get(path=url, **headers)
+            self.assertEqual(401, response.status_code)
+
 
 class BankAPITestCase(TestCase):
     @classmethod
