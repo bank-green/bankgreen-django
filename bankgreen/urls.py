@@ -35,7 +35,7 @@ urlpatterns = [
     re_path(
         "^graphql/?$",
         cache_control(max_age=settings.CACHE_MAX_AGE)(
-            csrf_exempt(GraphQLView.as_view(graphiql=True, schema=schema))
+            csrf_exempt(GraphQLView.as_view(graphiql=settings.DEBUG, schema=schema))
         ),
     ),
     path("calendar/", views.calendar_redirect, name="calendar"),

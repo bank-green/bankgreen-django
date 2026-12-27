@@ -808,3 +808,23 @@ class AdminUtilityViewsAuthTest(TestCase):
         response = self.client.post(reverse("password_reset"), {"email": "nonexistent@example.com"})
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response.url, reverse("password_reset_done"))
+
+
+class GraphQLHardeningTest(TestCase):
+    def test_filter_harvest_data_sanitizes_internal_exception_message(self):
+        from graphql import GraphQLError
+
+        from brand.schema import filter_harvest_data
+
+        with self.assertRaises(GraphQLError) as ctx:
+            filter_harvest_data(None, ["customersServed"], customers_served="retail")
+        self.assertEqual(str(ctx.exception), "Error filtering harvest data.")
+        self.assertNotIn("NoneType", str(ctx.exception))
+
+    def test_json_scalar_invalid_json_raises_graphql_error(self):
+        from graphql import GraphQLError
+
+        from brand.schema import JSONScalar
+
+        with self.assertRaises(GraphQLError):
+            JSONScalar.parse_value("{invalid json")
