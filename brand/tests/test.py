@@ -272,6 +272,26 @@ class GetContactsAPITestCase(TestCase):
                 self.assertFalse(len(response.json()), "No contacts available for brandag=test_tag")
                 self.assertEqual(200, response.status_code)
 
+    def test_get_contacts_missing_authorization_returns_401(self):
+        with self.settings(REST_API_CONTACT_SINGLE_TOKEN="XYZSSAAA"):
+            url = reverse("rest_api:contacts")
+            response = self.client.get(path=url)
+            self.assertEqual(401, response.status_code)
+
+    def test_get_contacts_invalid_token_returns_401(self):
+        with self.settings(REST_API_CONTACT_SINGLE_TOKEN="XYZSSAAA"):
+            url = reverse("rest_api:contacts")
+            headers = {"HTTP_AUTHORIZATION": "Token WRONG_TOKEN"}
+            response = self.client.get(path=url, **headers)
+            self.assertEqual(401, response.status_code)
+
+    def test_get_contacts_unconfigured_server_token_returns_401(self):
+        with self.settings(REST_API_CONTACT_SINGLE_TOKEN=""):
+            url = reverse("rest_api:contacts")
+            headers = {"HTTP_AUTHORIZATION": "Token "}
+            response = self.client.get(path=url, **headers)
+            self.assertEqual(401, response.status_code)
+
 
 class BankAPITestCase(TestCase):
     @classmethod
@@ -727,3 +747,84 @@ class BrandsQueryCountTest(TestCase):
         sql = " ".join(q["sql"] for q in ctx.captured_queries)
         for table in ["brand_commentary", "brand_statelicensed"]:
             self.assertNotIn(table, sql)
+
+
+class AdminHtmlEscapingTest(TestCase):
+    def test_contact_admin_escapes_brand_name_html(self):
+        from django.contrib.admin.sites import AdminSite
+
+        from brand.admin import CommentaryInline, ContactAdmin
+
+        brand = Brand.objects.create(tag="xss_brand", name='<img src=x onerror="alert(1)">')
+        commentary = Commentary.objects.create(brand=brand)
+        contact = Contact.objects.create(
+            fullname="Test", email="test@example.com", commentary=commentary
+        )
+        contact_admin = ContactAdmin(Contact, AdminSite())
+        rendered_name = str(contact_admin.brand_name(contact))
+        self.assertIn("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;", rendered_name)
+        self.assertNotIn("<img", rendered_name)
+
+        inline = CommentaryInline(Brand, AdminSite())
+        rendered_contacts = str(inline.associated_contacts(commentary))
+        self.assertIn("test@example.com", rendered_contacts)
+        self.assertIn("Add contact emails", rendered_contacts)
+
+
+class AdminUtilityViewsAuthTest(TestCase):
+    def setUp(self):
+        self.staff_user = User.objects.create_user(
+            username="staffuser", email="staff@example.com", password="password123", is_staff=True
+        )
+        brand = Brand.objects.create(tag="csv_brand", name="CSV Brand", countries=["US"])
+        Commentary.objects.create(brand=brand, rating=RatingChoice.GOOD)
+
+    def test_utility_views_redirect_anonymous_users(self):
+        for url_name in [
+            "export_csv",
+            "check_duplicates",
+            "check_prismic_mismatches",
+            "clear_cache",
+        ]:
+            with self.subTest(url_name=url_name):
+                response = self.client.get(reverse(url_name))
+                self.assertEqual(response.status_code, 302)
+                self.assertIn("/admin/login/", response.url)
+
+    def test_export_csv_and_clear_cache_succeed_for_staff_without_temp_file(self):
+        import os
+
+        self.client.force_login(self.staff_user)
+        response = self.client.get(reverse("export_csv"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "text/csv")
+        self.assertIn("csv_brand", response.content.decode())
+        self.assertFalse(os.path.exists("data.json"))
+
+        cache_response = self.client.get(reverse("clear_cache"))
+        self.assertEqual(cache_response.status_code, 204)
+
+    def test_password_reset_does_not_enumerate_unknown_emails(self):
+        response = self.client.post(reverse("password_reset"), {"email": "nonexistent@example.com"})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, reverse("password_reset_done"))
+
+
+class GraphQLHardeningTest(TestCase):
+    def test_filter_harvest_data_sanitizes_internal_exception_message(self):
+        from graphql import GraphQLError
+
+        from brand.schema import filter_harvest_data
+
+        with self.assertRaises(GraphQLError) as ctx:
+            filter_harvest_data(None, ["customersServed"], customers_served="retail")
+        self.assertEqual(str(ctx.exception), "Error filtering harvest data.")
+        self.assertNotIn("NoneType", str(ctx.exception))
+
+    def test_json_scalar_invalid_json_raises_graphql_error(self):
+        from graphql import GraphQLError
+
+        from brand.schema import JSONScalar
+
+        with self.assertRaises(GraphQLError):
+            JSONScalar.parse_value("{invalid json")

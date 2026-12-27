@@ -149,11 +149,17 @@ class JSONScalar(Scalar):
     @staticmethod
     def parse_literal(node):
         if isinstance(node, StringValueNode):
-            return json.loads(node.value)
+            try:
+                return json.loads(node.value)
+            except (ValueError, TypeError) as e:
+                raise GraphQLError(f"Invalid JSON input: {e}")
 
     @staticmethod
     def parse_value(value):
-        return json.loads(value)
+        try:
+            return json.loads(value)
+        except (ValueError, TypeError) as e:
+            raise GraphQLError(f"Invalid JSON input: {e}")
 
 
 class HarvestData(graphene.ObjectType):
@@ -315,7 +321,8 @@ def filter_harvest_data(cached_harvest_data, requested_fields, **kwargs):
 
         return filtered_data
     except Exception as error:
-        raise GraphQLError(str(error))
+        logger.error(f"Error filtering harvest data: {str(error)}")
+        raise GraphQLError("Error filtering harvest data.")
 
 
 class HarvestDataFilterInput(graphene.InputObjectType):
@@ -408,7 +415,7 @@ class Query(graphene.ObjectType):
             return HarvestData(**filtered_data)
         except json.JSONDecodeError as e:
             logger.error(f"Error decoding harvest data for {tag}: {str(e)}")
-            raise GraphQLError(str(e))
+            raise GraphQLError("Invalid harvest data format.")
         except Exception as e:
             logger.error(f"Unexpected error resolving harvest data for {tag}: {str(e)}")
             return
@@ -422,6 +429,7 @@ class Query(graphene.ObjectType):
         filtered_data = []
 
         try:
+            requested_fields = []
             features_field = next(
                 (
                     field
@@ -448,8 +456,8 @@ class Query(graphene.ObjectType):
 
             return [HarvestDataDictionary(**data) for data in filtered_data]
         except Exception as e:
-            logger.error(f"Unexpected error resolving harvest data for {tag}: {str(e)}")
-            raise GraphQLError(str(e))
+            logger.error(f"Unexpected error resolving all harvest data: {str(e)}")
+            raise GraphQLError("Unexpected error resolving harvest data.")
 
     brands = DjangoFilterConnectionField(Brand, harvest_data=HarvestDataFilterInput())
 

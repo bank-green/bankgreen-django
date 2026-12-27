@@ -1,24 +1,16 @@
 import csv
 import json
-import os
-import pathlib
 from datetime import datetime
-from uuid import uuid4
 
 from django.conf import settings
-from django.contrib.auth.models import User
+from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth.views import PasswordResetView
 from django.core import serializers
 from django.core.cache import cache
 from django.core.exceptions import ObjectDoesNotExist
-from django.forms import inlineformset_factory
-from django.forms.models import model_to_dict
 from django.http import Http404, HttpResponse
 from django.shortcuts import redirect, render
-from django.urls import reverse, reverse_lazy
-from django.views.generic import CreateView
-
-from dal import autocomplete
+from django.urls import reverse
 
 from scripts.check_duplicates import return_all_duplicates
 from scripts.find_missing_brands_vs_pages import (
@@ -28,9 +20,7 @@ from scripts.find_missing_brands_vs_pages import (
 )
 from utils.brand_utils import concat_brand_feature_data, get_institution_data
 
-from .forms import BrandFeaturesForm
-from .models import Brand, BrandFeature
-from .models.commentary import InstitutionCredential, InstitutionType
+from .models import Brand
 
 
 def update_success(request):
@@ -55,8 +45,7 @@ def calendar_redirect(request):
 def serialize_brand_model_to_json():
     """
     serialize brand, commentary, brandfeature models
-    save model into json format
-
+    return serialized records in memory
     """
 
     results = []
@@ -69,6 +58,7 @@ def serialize_brand_model_to_json():
         brand_serialized_data = serializers.serialize(
             "json", [brand_instance], use_natural_primary_keys=True, use_natural_foreign_keys=True
         )
+        commentary_data = []
         try:
             commentary_serialized_data = serializers.serialize(
                 "json",
@@ -76,11 +66,11 @@ def serialize_brand_model_to_json():
                 use_natural_primary_keys=True,
                 use_natural_foreign_keys=True,
             )
+            commentary_data = json.loads(commentary_serialized_data)
         except ObjectDoesNotExist:
             pass
 
         brand_data = json.loads(brand_serialized_data)
-        commentary_data = json.loads(commentary_serialized_data)
 
         feature_data = concat_brand_feature_data(brand_id=brand_data[0]["pk"])
 
@@ -93,55 +83,50 @@ def serialize_brand_model_to_json():
         brand_data[0]["fields"]["countries"] = ",".join(
             [country.name for country in brand_instance.countries]
         )
-        brand_data[0]["fields"].update(commentary_data[0]["fields"])
+        if commentary_data:
+            brand_data[0]["fields"].update(commentary_data[0]["fields"])
         brand_data[0]["fields"].update(feature_data)
         brand_data[0]["fields"].update(institute_dict)
-        results.append(json.loads(json.dumps(brand_data[0])))
+        results.append(brand_data[0])
 
-    with open(r"data.json", "w") as file:
-        json.dump(results, file)
+    return results
 
 
+@staff_member_required
 def export_csv(request):
     """
     This function is used to export Brand related data into the csv file.
     """
 
-    downloads_path = str(pathlib.Path.home() / "Downloads")
     csv_file_name = f"data_{datetime.now().strftime('%Y_%m_%d-%I_%M_%S_%p')}.csv"
-
-    file_location = downloads_path + "/" + csv_file_name
 
     response = HttpResponse(content_type="text/csv")
     response["Content-Disposition"] = f"attachment;filename={csv_file_name}"
 
-    serialize_brand_model_to_json()
-
-    with open("data.json") as json_file:
-        data = json.loads(json_file.read())
-
-    # remove data.json file
-    os.remove("data.json")
+    data = serialize_brand_model_to_json()
 
     # Create a CSV writer object
     csv_writer = csv.writer(response)
 
-    # Write the header (column names)
-    header = sorted(data[0]["fields"].keys())
-    csv_writer.writerow(header)
+    if data:
+        # Write the header (column names)
+        header = sorted(data[0]["fields"].keys())
+        csv_writer.writerow(header)
 
-    # Write the data rows
-    for item in data:
-        csv_writer.writerow(dict(sorted(item["fields"].items())).values())
+        # Write the data rows
+        for item in data:
+            csv_writer.writerow([item["fields"].get(col, "") for col in header])
 
     return response
 
 
+@staff_member_required
 def check_duplicates(request):
     suggested_duplicates = return_all_duplicates()
     return render(request, "button.html", context={"suggested_duplicates": suggested_duplicates})
 
 
+@staff_member_required
 def check_prismic_mismatches(request):
     """
     Return dict of mismatched brands, sfi brands, bankpages and sfipages
@@ -159,6 +144,7 @@ def check_prismic_mismatches(request):
     )
 
 
+@staff_member_required
 def clear_cache(request):
     """
     Clears django.core.cache, as used by the graphql brand queries
@@ -169,10 +155,4 @@ def clear_cache(request):
 
 
 class CustomPasswordResetView(PasswordResetView):
-    def form_valid(self, form):
-        # Verifying if the email belong to registered user
-        email = form.cleaned_data["email"]
-        if User.objects.filter(email=email).exists():
-            return super().form_valid(form)
-        else:
-            return render(self.request, "registration/email_not_found.html", {"email": email})
+    pass

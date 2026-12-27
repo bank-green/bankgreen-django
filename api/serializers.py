@@ -2,7 +2,6 @@ from django_countries.fields import Country
 from rest_framework import serializers
 
 from brand.models.brand import Brand
-from brand.models.brand_suggestion import BrandSuggestion
 from brand.models.commentary import Commentary
 from brand.models.contact import Contact
 from impact.models.switch_survey import SwitchSurveySubmission
@@ -50,18 +49,6 @@ class SingleCountryField(serializers.Field):
             return Country(code=data)
         except ValueError:
             raise serializers.ValidationError("Invalid country code.")
-
-
-class BrandSuggestionSerializer(serializers.ModelSerializer):
-    countries = MultipleCountryField(required=False)  # Set required=False to make it optional
-
-    class Meta:
-        model = BrandSuggestion
-        # return specific fields from model
-        # fields = ('name', 'tag', 'submitter_name', "submitter_email")
-
-        # returns all fields from model
-        fields = "__all__"
 
 
 class ContactSerializer(serializers.ModelSerializer):
