@@ -727,3 +727,25 @@ class BrandsQueryCountTest(TestCase):
         sql = " ".join(q["sql"] for q in ctx.captured_queries)
         for table in ["brand_commentary", "brand_statelicensed"]:
             self.assertNotIn(table, sql)
+
+
+class AdminHtmlEscapingTest(TestCase):
+    def test_contact_admin_escapes_brand_name_html(self):
+        from django.contrib.admin.sites import AdminSite
+
+        from brand.admin import CommentaryInline, ContactAdmin
+
+        brand = Brand.objects.create(tag="xss_brand", name='<img src=x onerror="alert(1)">')
+        commentary = Commentary.objects.create(brand=brand)
+        contact = Contact.objects.create(
+            fullname="Test", email="test@example.com", commentary=commentary
+        )
+        contact_admin = ContactAdmin(Contact, AdminSite())
+        rendered_name = str(contact_admin.brand_name(contact))
+        self.assertIn("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;", rendered_name)
+        self.assertNotIn("<img", rendered_name)
+
+        inline = CommentaryInline(Brand, AdminSite())
+        rendered_contacts = str(inline.associated_contacts(commentary))
+        self.assertIn("test@example.com", rendered_contacts)
+        self.assertIn("Add contact emails", rendered_contacts)

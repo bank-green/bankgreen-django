@@ -7,7 +7,7 @@ from django.core.exceptions import ObjectDoesNotExist
 from django.shortcuts import redirect
 from django.urls import path, reverse
 from django.utils import timezone
-from django.utils.html import format_html
+from django.utils.html import format_html, format_html_join
 
 from django_admin_listfilter_dropdown.filters import ChoiceDropdownFilter
 from reversion.admin import VersionAdmin
@@ -89,7 +89,7 @@ class CommentaryInline(admin.StackedInline):
         links = []
         links += link_contacts(associated_contacts_qs)
         links += link_contacts()
-        return format_html("<br />".join(links))
+        return format_html_join(format_html("<br />"), "{}", ((link,) for link in links))
 
     autocomplete_fields = ["inherit_brand_rating"]
     readonly_fields = (
@@ -490,11 +490,11 @@ class ContactAdmin(admin.ModelAdmin):
             brand_link = reverse(
                 "admin:%s_%s_change" % ("brand", "brand"), args=(obj.commentary.brand_id,)
             )
-            return format_html(f'<a href="{brand_link}">{obj.brand_tag}</a>')
+            return format_html('<a href="{}">{}</a>', brand_link, obj.brand_tag)
 
     def brand_name(self, obj):
         if obj.brand_name:
             brand_link = reverse(
                 "admin:%s_%s_change" % ("brand", "brand"), args=(obj.commentary.brand_id,)
             )
-            return format_html(f'<a href="{brand_link}">{obj.brand_name}</a>')
+            return format_html('<a href="{}">{}</a>', brand_link, obj.brand_name)

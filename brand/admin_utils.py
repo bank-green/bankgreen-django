@@ -9,13 +9,12 @@ def link_contacts(contacts=None):
     if contacts:
         for contact in contacts:
             url = reverse("admin:%s_%s_change" % ("brand", "contact"), args=(contact.id,))
-            string_to_show = escape(f"{contact.email}")
-            link = format_html(f'<a href="{url}" / style="font-Size: 14px">{string_to_show}</a>')
+            link = format_html('<a href="{}" style="font-Size: 14px">{}</a>', url, contact.email)
             links.append(link)
     else:
         url = reverse("admin:%s_%s_changelist" % ("brand", "contact"))
         link = format_html(
-            f'<br></br><a href="{url}" / style="font-Size: 14px">Add contact emails</a>'
+            '<br></br><a href="{}" style="font-Size: 14px">Add contact emails</a>', url
         )
         links.append(link)
     return links
